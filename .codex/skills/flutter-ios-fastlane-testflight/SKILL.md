@@ -25,7 +25,7 @@ description: Configure, review, or debug this project's Flutter iOS Fastlane/Tes
 
 ## Known Good Patterns
 
-Use Ruby syntax in `Appfile`; do not use template brackets or JavaScript-style comments:
+Use Ruby syntax in `Appfile`; do not use template brackets or JavaScript-style comments. When App Store Connect API keys and Match are used, omit a personal `apple_id` unless another explicit lane needs it:
 
 ```ruby
 app_identifier("com.example.app")
@@ -162,11 +162,10 @@ For `ARCHIVE SUCCEEDED` followed by `Error packaging up the application` and `Lo
 
 - Treat this as an export/signing problem, not a Flutter compile problem.
 - Do not assume the 3 App Store Connect API key values are enough for a clean hosted macOS runner.
-- Install an Apple Distribution `.p12` certificate and an App Store `.mobileprovision` profile into the runner keychain/profile directory, then pass the extracted profile name through `IOS_PROVISIONING_PROFILE_NAME`.
+- Run `setup_ci`, then use `match(type: "appstore", readonly: true)` to install existing signing assets. Read `SharedValues::MATCH_PROVISIONING_PROFILE_MAPPING`, require the bundle-ID mapping, and pass its profile name through `IOS_PROVISIONING_PROFILE_NAME`.
 - Use `export_options` with `signingStyle: "manual"` and `provisioningProfiles: { APP_IDENTIFIER => profile_name }` when `IOS_PROVISIONING_PROFILE_NAME` is present.
 - Upload `~/Library/Logs/gym/*.log` as a failure artifact so the real `xcodebuild -exportArchive` error is available.
-- Required GitHub Actions secrets for this workflow:
-  `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_API_KEY_P8`, `IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64`, `IOS_DISTRIBUTION_CERTIFICATE_PASSWORD`, `IOS_APPSTORE_PROVISIONING_PROFILE_BASE64`.
+- Required Match secrets are `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_API_KEY_P8`, `IOS_TEAM_ID`, `MATCH_GIT_URL`, `MATCH_PASSWORD`, and `MATCH_GIT_BASIC_AUTHORIZATION`. Do not manually import P12/profile assets or create a custom signing keychain.
 
 For `xcodebuild -exportArchive` exit status `64` after `ARCHIVE SUCCEEDED`:
 
@@ -191,6 +190,8 @@ For TestFlight duplicate build errors:
 
 - Increase the build number after `+` in `pubspec.yaml`, e.g. `version: 1.0.0+39`.
 - Keep the marketing version before `+` unchanged unless releasing a new user-visible version.
+
+For App Store Connect errors `Invalid Pre-Release Train` or an approved-version rejection, increasing only the build number is insufficient. Raise the marketing version before `+` in `pubspec.yaml` (for example `3.0.0+37` to `3.0.1+1`); the workflow can then increment the build number.
 
 ## Validation
 

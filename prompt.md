@@ -1,14 +1,10 @@
-# Configure Existing Flutter Mobile Store CI/CD
+# Migrate Flutter Store Release CI/CD to Fastlane Match
 
-Bạn là coding agent cấu hình CI/CD store release cho một dự án Flutter mobile mới.
+Bạn đang nâng cấp CI/CD store release có sẵn cho một dự án Flutter. Không thiết kế lại pipeline nếu cấu trúc hiện có đã đáp ứng mục tiêu.
 
-Dự án này đã copy sẵn Fastlane, GitHub Actions workflow và `.codex/skills` từ một dự án Flutter cũ đã chạy production ổn định.
+## Bắt buộc
 
-Nhiệm vụ: migrate cấu hình sang project hiện tại. Không thiết kế lại pipeline từ đầu.
-
-## Bắt Buộc Đọc Trước
-
-Trước khi sửa file, đọc đủ 3 skill này và làm theo:
+Đọc đầy đủ các skill trong repository trước khi sửa:
 
 ```text
 .codex/skills/flutter-mobile-store-github-actions/SKILL.md
@@ -16,284 +12,49 @@ Trước khi sửa file, đọc đủ 3 skill này và làm theo:
 .codex/skills/flutter-ios-fastlane-testflight/SKILL.md
 ```
 
-Các skill trong repo là source of truth.
+Không chạy `flutter build`, `fastlane ios beta`, `fastlane android deploy*`, workflow dispatch, hoặc upload store trừ khi tôi yêu cầu rõ. Không in secret hoặc nội dung `.p8`, `.p12`, provisioning profile, keystore, `key.properties`, JSON service account.
 
-## Mục Tiêu
+## Khảo sát và scope
 
-Cấu hình lại CI/CD để:
+Tự đọc source để xác định bundle ID, Android application ID, Team ID, Flutter/FVM version, workflow active, Fastlane lanes, version settings Runner/RunnerTests, `.env` có thực sự được release entrypoint dùng, và thay đổi local sẵn có. Không ghi đè thay đổi local không liên quan. Giữ Android nguyên trạng khi request chỉ là iOS Match migration.
 
-- Android build AAB và upload Google Play.
-- iOS build IPA và upload TestFlight/App Store.
-- Dùng FVM nếu project có `.fvm/` hoặc `.fvmrc`.
-- Không hardcode Flutter path cá nhân.
-- Tận dụng tối đa template cũ.
+## iOS Match
 
-Giữ workflow shape nếu hợp lý:
+Chỉ triển khai Match khi signing repository, app identifier và Team ID đã được cung cấp hoặc có authority rõ ràng.
 
-```text
-mobile-store-release.yml
-  ├── release_config
-  ├── bump_version
-  ├── reusable-android-google-play.yml
-  └── reusable-ios-testflight.yml
-```
+- Thêm Matchfile dùng `MATCH_GIT_URL`, Git storage, app identifier, `appstore`, team ID.
+- Trong `beta`: `setup_ci` → App Store Connect API key `.p8` → `match(... readonly: true ...)` → require `MATCH_PROVISIONING_PROFILE_MAPPING` cho đúng bundle ID → `IOS_PROVISIONING_PROFILE_NAME` → build → archive validation → TestFlight upload.
+- Không custom keychain, import P12/profile thủ công, `match nuke`, `readonly: false`, hay sửa signing repository.
+- Bỏ personal `apple_id` nếu API-key/Match flow không cần nó. Xoá workflow references tới P12/profile Base64 thủ công nhưng không xoá secret GitHub; chỉ đề nghị xoá sau một TestFlight Match thành công.
 
-## Phân Tích Project
+## Version và archive
 
-Tự động đọc và suy ra, không hỏi nếu source code đã có:
+- Runner Debug/Profile/Release phải dùng `MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)"` và `CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)"`; không sửa RunnerTests nếu không cần.
+- Dùng một archive path tuyệt đối derive từ `GITHUB_WORKSPACE` hoặc repo root, cho cả `build_app` lẫn validation.
+- Trước upload, đọc archive `Runner.app/Info.plist` và bắt buộc version/build khớp `pubspec.yaml`.
+- Nếu App Store Connect báo pre-release train closed hay approved-version rejection, tăng marketing version trước `+`; tăng build number không mở lại train.
 
-```text
-pubspec.yaml
-.fvm/
-.fvmrc
-android/app/build.gradle
-android/app/build.gradle.kts
-android/app/src/main/AndroidManifest.xml
-ios/Runner.xcodeproj/project.pbxproj
-ios/Runner/Info.plist
-ios/Podfile
-.github/workflows/
-android/fastlane/
-ios/fastlane/
-.gitignore
-android/.gitignore
-```
+## Pre-release validation
 
-Phát hiện:
-
-- Android `applicationId` / package name.
-- iOS bundle identifier.
-- App name.
-- Flutter/FVM version.
-- Release branch.
-- Flavor nếu có.
-- Existing signing config.
-- Existing Fastlane lanes.
-
-## Cập Nhật Project-Specific Config
-
-Thay toàn bộ giá trị của project cũ bằng project hiện tại:
-
-- Android package/applicationId/Play package.
-- iOS bundle id/team id/scheme/artifact name.
-- App name/artifact naming.
-- Release track/status defaults.
-- Workflow trigger branch.
-- Workflow inputs/outputs.
-- Secret mapping.
-- Fastlane Appfile/Fastfile/README.
-- Signing paths.
-
-Không đổi logic lớn nếu không cần.
-
-## GitHub Actions Rules
-
-Đảm bảo:
-
-- Chỉ có một job bump version.
-- Bump đúng `pubspec.yaml` theo format `version: x.y.z+n`.
-- Chỉ tăng build number sau `+`; không đổi marketing version nếu user không yêu cầu.
-- Commit bump có `[skip ci]`.
-- Store jobs checkout đúng commit SHA đã bump.
-- Android và iOS chỉ depend `release_config` + `bump_version`, không depend lẫn nhau.
-- Platform toggle dùng input/env, không comment workflow để skip.
-- Nếu một workflow cũ đã comment hết nhưng còn nằm trong `.github/workflows/*.yml`, move ra ngoài, ví dụ `.github/workflows-disabled/`, để GitHub không scan/chạy nữa.
-- Reusable workflow path chính xác.
-
-Root workflow nên có toggle:
-
-```yaml
-env:
-  RUN_IOS: "false"
-  RUN_ANDROID: "true"
-  ANDROID_TRACK: "internal"
-  ANDROID_RELEASE_STATUS: "completed"
-```
-
-## Android Fastlane Rules
-
-Kiểm tra và sửa:
+Thêm reusable Ubuntu validation trước bump:
 
 ```text
-android/Gemfile
-android/Gemfile.lock
-android/fastlane/Appfile
-android/fastlane/Fastfile
-android/fastlane/README.md
+release_config -> validate_project -> bump_version -> build_testflight / build_google_play
 ```
 
-Đảm bảo:
+Validation read-only kiểm tra presence, expected Team ID/Match URL nếu được cung cấp, P8 PEM, Base64 Basic auth (`user:token`), Git read signing repo bằng `MATCH_GIT_BASIC_AUTHORIZATION`, decrypt Match readonly, profile mapping/team/app identifier, và App Store Connect API access. Không in secret, upload, create hoặc revoke.
 
-- `package_name(...)` khớp Android `applicationId`.
-- Appfile dùng `json_key_file("fastlane/play-store-credentials.json")`.
-- Build AAB, không APK.
-- Fastlane lane có `doctor`, `build`, `validate`, `deploy`.
-- `upload_to_play_store` có `version_name` dạng `"buildNumber (buildName)"` nếu template cũ dùng vậy.
-- Không yêu cầu secret nằm trong git.
+Trên Ubuntu, gọi Match với `output_path: $RUNNER_TEMP/match-profiles`, parse profile copy bằng `FastlaneCore::ProvisioningProfile`; không gọi `profiles_path` vì helper đó cần Xcode. Trên macOS build lane, để Match cài profile cho Xcode.
 
-### Android Bundler Check
+Chỉ thêm `ENV_FILE_CONTENTS` khi source chứng minh release cần nó (asset `.env` hoặc `dotenv.load` active). Template cũ, comment hoặc lockfile không phải bằng chứng.
 
-Nếu dùng `ruby/setup-ruby@v1` + `bundler-cache: true`, CI chạy Bundler deployment/frozen mode.
+## Workflow và validation
 
-Phải kiểm tra `android/Gemfile.lock`. Nếu CI lỗi:
+- Một job duy nhất tăng `version: x.y.z+n`, chỉ tăng `n`, commit `[skip ci]`, output commit SHA; cả build jobs checkout SHA đó và không depend lẫn nhau.
+- Không đặt `funding.yml` trong `.github/workflows/`; Funding phải ở `.github/FUNDING.yml`.
+- Không nâng Gemfile/lockfile nếu không cần. Ruby version CI phải tương thích lockfile.
+- Chỉ chạy static/non-upload checks: YAML parse, `ruby -c`, `plutil -lint`, `git diff --check`, `actionlint` nếu sẵn có.
 
-```text
-Your lockfile has an empty CHECKSUMS entry for "rake", but can't be updated because frozen mode is set
-```
+## Báo cáo
 
-Fix:
-
-```bash
-cd android
-bundle lock --add-checksums
-bundle config set --local path vendor/bundle
-bundle config set --local deployment true
-bundle install --jobs 4
-```
-
-Commit `android/Gemfile.lock`. Không commit `android/.bundle/` hoặc `android/vendor/bundle/`.
-
-`android/.gitignore` phải ignore:
-
-```gitignore
-key.properties
-**/*.keystore
-**/*.jks
-.bundle/
-vendor/bundle/
-```
-
-## iOS Fastlane Rules
-
-Kiểm tra và sửa:
-
-```text
-ios/Gemfile
-ios/Gemfile.lock
-ios/fastlane/Appfile
-ios/fastlane/Fastfile
-ios/Runner.xcodeproj/project.pbxproj
-ios/Runner/Info.plist
-```
-
-Đảm bảo:
-
-- `app_identifier(...)` khớp iOS bundle id.
-- Team ID đúng.
-- Không truyền `PRODUCT_BUNDLE_IDENTIFIER` bằng global `xcargs`.
-- `MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)"`.
-- `CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)"`.
-- App Store Connect dùng `.p8` qua:
-
-```text
-APP_STORE_CONNECT_KEY_ID
-APP_STORE_CONNECT_ISSUER_ID
-APP_STORE_CONNECT_API_KEY_KEY_FILEPATH
-```
-
-Không dùng `APP_STORE_CONNECT_API_KEY_PATH` cho raw `.p8`.
-
-### TestFlight Duplicate Build
-
-Nếu upload lỗi:
-
-```text
-The bundle version must be higher than the previously uploaded version: 'N'
-```
-
-Tăng baseline trong `pubspec.yaml` lên ít nhất `N`, để workflow bump lần kế tiếp upload `N+1`.
-
-Ví dụ App Store đã có build `21`:
-
-```yaml
-version: 1.0.0+21
-```
-
-Workflow sẽ bump lên `1.0.0+22`.
-
-## Secrets Và Ignore
-
-Không in secret ra log. Không commit:
-
-```text
-android/key.properties
-android/fastlane/play-store-credentials*.json
-*.jks
-*.keystore
-*.p8
-*.p12
-*.mobileprovision
-ios/fastlane/.env
-```
-
-GitHub secrets expected:
-
-```text
-GOOGLE_PLAY_SERVICE_ACCOUNT_JSON
-ANDROID_KEYSTORE_BASE64
-ANDROID_KEY_PROPERTIES_BASE64
-APP_STORE_CONNECT_KEY_ID
-APP_STORE_CONNECT_ISSUER_ID
-APP_STORE_CONNECT_API_KEY_P8
-IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64
-IOS_DISTRIBUTION_CERTIFICATE_PASSWORD
-IOS_APPSTORE_PROVISIONING_PROFILE_BASE64
-```
-
-Có thể thêm debug an toàn trong workflow, chỉ in metadata không nhạy cảm:
-
-- Secret presence.
-- File exists/byte size.
-- JSON parse ok.
-- Android package id match.
-- iOS provisioning profile bundle id/team id match.
-- Không in private key, password, `key.properties`, JSON credentials, `.p12`, `.mobileprovision`.
-
-## Không Được Chạy Nếu Chưa Được Phép
-
-Không chạy:
-
-```bash
-fastlane ios beta
-fastlane android deploy*
-flutter build ipa
-flutter build appbundle
-```
-
-trừ khi user cho phép rõ ràng.
-
-## Validation Được Phép
-
-Sau khi sửa, chạy non-upload checks:
-
-```bash
-ruby -e 'require "yaml"; ARGV.each { |f| YAML.load_file(f); puts "#{f}: ok" }' \
-  .github/workflows/mobile-store-release.yml \
-  .github/workflows/reusable-ios-testflight.yml \
-  .github/workflows/reusable-android-google-play.yml
-
-ruby -c android/fastlane/Fastfile
-ruby -c android/fastlane/Appfile
-ruby -c ios/fastlane/Fastfile
-ruby -c ios/fastlane/Appfile
-plutil -lint ios/Runner/Info.plist
-
-cd android && bundle exec fastlane lanes
-cd ios && bundle exec fastlane lanes
-```
-
-Nếu `actionlint` có sẵn:
-
-```bash
-actionlint .github/workflows/*.yml
-```
-
-## Kết Quả Cần Báo Lại
-
-Báo ngắn gọn:
-
-- Project identifiers đã detect.
-- File đã sửa.
-- Secrets cần set.
-- Validation đã chạy và kết quả.
-- Những gì chưa chạy vì là build/upload production.
+Báo identifiers suy ra từ source, files đã sửa, secrets mới/cũ, validation đã chạy, và production action chưa chạy.

@@ -9,12 +9,22 @@ description: Configure, review, or debug this project's Flutter mobile store CI/
 
 - Do not run live store upload commands unless the user explicitly asks. Treat `fastlane ios beta`, `fastlane android deploy*`, and any workflow dispatch that uploads to stores as production-affecting.
 - Keep secret material out of terminal output. Do not print keystore bytes, `key.properties`, `.p8` keys, `.p12` certificates, provisioning profiles, or Google Play JSON contents.
-- If `pubspec.yaml` includes `.env` under `flutter.assets`, recreate `.env` on CI from the GitHub secret `ENV_FILE_CONTENTS` before any Flutter build. Do not commit the real `.env` file and do not print its contents.
+- Add `ENV_FILE_CONTENTS` only after source inspection proves the selected release entrypoint needs it (for example, `.env` is a Flutter asset or calls `dotenv.load`). A stale template, commented call, or Gemfile dependency is not evidence.
 - Prefer non-upload validation first: YAML parse, `ruby -c`, `bundle exec fastlane lanes`, and `bundle exec fastlane android doctor` only when local secret files are present.
 - Preserve the single-version-bump invariant: exactly one job should increment `pubspec.yaml`, commit with `[skip ci]`, and expose the bumped commit SHA. Store build jobs must checkout that SHA.
 - Use reusable workflows when the main workflow becomes long, but keep dependency ordering in the caller workflow with `needs: bump_version`.
 - Do not comment out a reusable workflow file to skip a platform. The caller still references that file and GitHub can fail the workflow before the other platform builds. Add root toggles such as `RUN_IOS` and `RUN_ANDROID`, resolve them in a small config job, then skip the caller job with `if`.
 - For Android-specific Fastlane details, also use the `flutter-android-fastlane-google-play` skill. For iOS Fastlane/TestFlight signing details, also use the `flutter-ios-fastlane-testflight` skill.
+
+## Pre-release validation
+
+When signing/credentials can fail late, add a reusable Ubuntu validation workflow before version bump:
+
+```text
+release_config -> validate_project -> bump_version -> build_testflight / build_google_play
+```
+
+Validate secret presence, supplied Team ID/Match URL, P8 PEM shape, Basic auth shape, read access to the signing repository using `MATCH_GIT_BASIC_AUTHORIZATION`, App Store Connect access, and a read-only Match profile. Never print values or use `GITHUB_TOKEN` for a private signing repository. On Ubuntu, pass Match an `output_path` under `$RUNNER_TEMP` and parse that copied profile; `profiles_path` requires Xcode.
 
 ## Expected Workflow Shape
 
@@ -344,12 +354,13 @@ Expected iOS secrets:
 APP_STORE_CONNECT_KEY_ID
 APP_STORE_CONNECT_ISSUER_ID
 APP_STORE_CONNECT_API_KEY_P8
-IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64
-IOS_DISTRIBUTION_CERTIFICATE_PASSWORD
-IOS_APPSTORE_PROVISIONING_PROFILE_BASE64
+IOS_TEAM_ID
+MATCH_GIT_URL
+MATCH_PASSWORD
+MATCH_GIT_BASIC_AUTHORIZATION
 ```
 
-Do not change iOS signing behavior unless the user asks; preserve existing working TestFlight CI.
+Prefer Fastlane Match `readonly: true` for existing iOS signing assets. Do not manually import P12/profile assets or modify the signing repository.
 
 ## Android Fastlane Expectations
 
