@@ -1,6 +1,6 @@
-# Flutter Fastlane GitHub Actions Skill
+# Mobile Fastlane GitHub Actions Skill
 
-Dự án này chứa bộ **agent skill** và cấu hình mẫu để hỗ trợ thiết lập CI/CD cho ứng dụng **Flutter** bằng **Fastlane** và **GitHub Actions**.
+Dự án này chứa bộ **agent skill** và cấu hình mẫu để hỗ trợ thiết lập CI/CD cho ứng dụng **Flutter** và **Capacitor** bằng **Fastlane** và **GitHub Actions**.
 
 Mục tiêu chính là giúp bạn build và phát hành app Flutter mà không cần phụ thuộc vào máy cá nhân:
 
@@ -10,6 +10,7 @@ Mục tiêu chính là giúp bạn build và phát hành app Flutter mà không 
 - Upload Android lên Google Play Console.
 - Upload iOS lên TestFlight / App Store Connect.
 - Cung cấp skill để agent có thể hiểu, tạo, sửa và debug pipeline Flutter release.
+- Cung cấp flow iOS riêng cho Capacitor (web app đóng gói native bằng Capacitor).
 
 ## Dự án này dùng để làm gì?
 
@@ -53,6 +54,10 @@ Khi bạn có một app Flutter và muốn triển khai CI/CD, agent có thể d
         │   └── SKILL.md
         └── flutter-mobile-store-github-actions/
             └── SKILL.md
+        └── capacitor-ios-fastlane-testflight/
+            ├── SKILL.md
+            └── references/
+                └── capacitor-ios-testflight.md
 ```
 
 ## Các skill có trong dự án
@@ -95,6 +100,55 @@ Dùng khi bạn muốn agent hỗ trợ:
 - Upload IPA lên TestFlight.
 - Cấu hình App Store Connect API Key.
 - Làm việc với signing certificate, provisioning profile hoặc Fastlane Match.
+
+### 4. `capacitor-ios-fastlane-testflight`
+
+Skill riêng cho Capacitor iOS/TestFlight. Dùng khi app bắt đầu từ JavaScript/web
+và có thư mục native Capacitor như `ios/App/App.xcodeproj`, không phải Flutter
+`ios/Runner.xcodeproj`.
+
+Skill bao gồm:
+
+- Build web bundle rồi `cap sync ios`.
+- CocoaPods/Bundler đúng thứ tự để `cap sync` không dùng Homebrew Ruby sai.
+- Fastlane Match readonly và manual signing chỉ cho target app.
+- Đường dẫn `App/App.xcodeproj` và `App/App.xcworkspace`.
+- Các lỗi thực tế: thiếu `IOS_TEAM_ID`, nhập sai `MATCH_GIT_URL`, Fastlane gem
+  thiếu khi Capacitor chạy Pods, và profile bị ép lên CocoaPods target.
+
+## Ghi chú build iOS Capacitor mới
+
+Xem hướng dẫn đầy đủ trong:
+
+```text
+.codex/skills/capacitor-ios-fastlane-testflight/references/capacitor-ios-testflight.md
+```
+
+Tóm tắt các điểm bắt buộc:
+
+1. Dùng App Store provisioning profile cho TestFlight, không dùng Development.
+2. Profile/certificate chỉ lưu dạng mã hóa trong Match; app CI dùng
+   `match(... readonly: true)`.
+3. `ruby/setup-ruby` phải đứng trước `cap sync ios` vì Capacitor tự gọi
+   `pod install`.
+4. Không truyền provisioning profile qua global `xcargs`; điều đó làm Pods như
+   `Capacitor` bị ép ký bằng profile của app và archive sẽ fail.
+5. `MATCH_GIT_URL` chỉ là URL; không bao gồm tiền tố `MATCH_GIT_URL =`.
+
+### 5. `native-ios-app-groups-testflight`
+
+Skill cho app Swift/Xcode/XcodeGen có main app và extension ký riêng, ví dụ
+Keyboard, Widget hoặc Share Extension. Dùng Fastlane Match để đồng bộ nhiều
+App Store profiles cùng một App Group.
+
+Hướng dẫn thao tác từng bước cho người đọc nằm trong:
+
+```text
+guides/native-ios-app-groups-match/
+```
+
+Folder này bao gồm tạo App IDs/App Groups/profiles, import profile vào
+`apple-signing`, cấu hình project, GitHub secrets, double-check và bảng lỗi.
 
 ## Yêu cầu trước khi sử dụng
 

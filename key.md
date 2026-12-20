@@ -54,6 +54,29 @@ base64 < android/key.properties | tr -d '\n' | pbcopy
 
 ## iOS
 
+### Capacitor iOS / TestFlight secrets
+
+Đây là tên secret dùng cho flow Match hiện tại; tạo chúng trong **repository
+ứng dụng**, không chỉ trong repository lưu signing assets:
+
+```text
+APP_STORE_CONNECT_KEY_ID
+APP_STORE_CONNECT_ISSUER_ID
+APP_STORE_CONNECT_API_KEY_P8
+IOS_TEAM_ID
+MATCH_GIT_URL
+MATCH_PASSWORD
+MATCH_GIT_BASIC_AUTHORIZATION
+```
+
+`MATCH_GIT_URL` phải chỉ là URL đầy đủ, ví dụ:
+
+```text
+https://github.com/OWNER/apple-signing.git
+```
+
+Không nhập `MATCH_GIT_URL = https://...`.
+
 ### `APP_STORE_CONNECT_KEY_ID`
 
 **Value**
